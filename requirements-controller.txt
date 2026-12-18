@@ -1,0 +1,3 @@
+# Only needed for plaintext GUI passwords; precomputed bcrypt hashes need neither.
+passlib
+bcrypt<4.1

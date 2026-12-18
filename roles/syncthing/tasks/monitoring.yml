@@ -1,0 +1,25 @@
+---
+- name: Require running GUI for native metrics
+  assert:
+    that:
+      - syncthing_gui_enabled | bool
+      - syncthing_service_state == 'started'
+
+- name: Apply pending service changes before checking metrics
+  meta: flush_handlers
+
+- name: Verify native Prometheus metrics endpoint
+  uri:
+    url: "{{ (syncthing_monitoring_url or (('https://' if syncthing_gui_https | bool else 'http://') ~ syncthing_gui_address)) | regex_replace('/+$', '') }}/metrics"
+    headers:
+      X-API-Key: "{{ syncthing_effective_api_key }}"
+    validate_certs: "{{ syncthing_monitoring_validate_certs | bool }}"
+    ca_path: "{{ syncthing_monitoring_ca_path if syncthing_monitoring_ca_path | length else omit }}"
+    follow_redirects: none
+    status_code: 200
+  register: syncthing_metrics_probe
+  retries: 10
+  delay: 3
+  until: syncthing_metrics_probe.status | default(0) == 200
+  no_log: true
+  when: not ansible_check_mode

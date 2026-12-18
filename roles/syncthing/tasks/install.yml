@@ -1,0 +1,27 @@
+---
+- name: Install Syncthing package
+  apt:
+    name: syncthing
+    state: '{{ syncthing_package_state }}'
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create Syncthing group
+  group:
+    name: '{{ syncthing_group }}'
+    system: true
+    state: present
+  when: syncthing_create_user | bool
+
+- name: Create Syncthing user
+  user:
+    name: '{{ syncthing_user }}'
+    group: '{{ syncthing_group }}'
+    groups: '{{ syncthing_extra_groups if syncthing_extra_groups | length > 0 else omit }}'
+    append: true
+    home: '{{ syncthing_config_dir }}'
+    create_home: false
+    system: true
+    shell: /usr/sbin/nologin
+    state: present
+  when: syncthing_create_user | bool

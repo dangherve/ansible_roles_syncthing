@@ -1,0 +1,21 @@
+---
+# Probe before installation. With gather_facts: false, offline hosts can be
+# excluded before Ansible attempts normal remote tasks.
+- name: Check Syncthing host connectivity
+  ping:
+  become: false
+  register: syncthing_connection_probe
+  ignore_unreachable: "{{ syncthing_cache_enabled | bool and syncthing_allow_offline_peers | bool }}"
+  check_mode: false
+
+- name: Report unavailable Syncthing host
+  debug:
+    msg: >-
+      {{ inventory_hostname }} is unreachable (network or SSH authentication).
+      Its remote configuration will not change in this run. Required peers
+      must have a valid cached device identity.
+  when: syncthing_connection_probe.unreachable | default(false)
+
+- name: Skip unreachable host for this play
+  meta: end_host
+  when: syncthing_connection_probe.unreachable | default(false)

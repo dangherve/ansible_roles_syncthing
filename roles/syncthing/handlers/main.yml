@@ -1,0 +1,7 @@
+---
+- name: Restart Syncthing
+  systemd_service:
+    name: 'syncthing@{{ syncthing_user }}.service'
+    state: restarted
+    daemon_reload: true
+  when: syncthing_service_state == 'started'

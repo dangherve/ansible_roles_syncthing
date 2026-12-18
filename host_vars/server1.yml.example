@@ -1,0 +1,44 @@
+---
+# EXAMPLE ONLY: merge into host_vars/server1.yml after reviewing values.
+# Every setting here is OPTIONAL; unspecified settings inherit group/default values.
+# Full list of global defaults and folder settings: roles/syncthing/defaults/main.yml.
+syncthing_peer_addresses:
+  - dynamic                        # Keep discovery fallback.
+  - tcp://server1.example.invalid:22000 # Replace placeholder with real reachable address.
+  - quic://server1.example.invalid:22000
+# syncthing_device_addresses: [dynamic] # Optional alias; takes precedence over peer_addresses.
+syncthing_device_compression: metadata # metadata, always, never.
+syncthing_max_send_kbps: 10240      # KiB/s; default 0 unlimited.
+syncthing_max_recv_kbps: 0          # KiB/s; default 0 unlimited.
+syncthing_limit_bandwidth_in_lan: false # Default false.
+syncthing_max_folder_concurrency: 0 # Default 0 automatic.
+syncthing_reconnection_interval: 60 # Default 60 seconds.
+syncthing_device_overrides:         # Optional; local-to-remote connection settings.
+  server3:                               # Remote inventory hostname.
+    addresses: [dynamic]            # Optional; defaults to remote host addresses.
+    compression: metadata           # Optional; defaults to remote host compression.
+    paused: false                   # Optional; default false.
+    max_send_kbps: 5120              # Optional; default 0 unlimited.
+    max_recv_kbps: 0                 # Optional; default 0 unlimited.
+    max_request_kib: 0               # Optional; default 0 native default.
+syncthing_extra_groups: [exampleuser]  # Optional; group must exist.
+syncthing_allow_chown: false         # Optional; default false, extra privileges if enabled.
+syncthing_monitoring_enabled: false # Optional; enable only with running GUI.
+syncthing_monitoring_url: https://127.0.0.1:8384 # Optional; default derives from GUI.
+syncthing_monitoring_validate_certs: true # Optional; default true.
+syncthing_monitoring_ca_path: ''     # Optional; trusted CA path on this host.
+# Folder-specific options for this machine belong in the shared group_vars list:
+# syncthing_folders:
+#   - id: photos
+#     path: /srv/photos
+#     peers: [storage_servers, server2]
+#     host_overrides:
+#       server1:
+#         path: /mnt/storage/photos
+#         versioning:
+#           type: staggered
+#           params: {maxAge: '31536000'}
+# Do not redefine syncthing_folders in host_vars unless replacing the entire list.
+
+# Registry backends are shared settings: put them in group_vars/syncthing.yml,
+# not in individual host_vars files.

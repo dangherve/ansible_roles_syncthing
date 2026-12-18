@@ -1,0 +1,62 @@
+---
+# Run once per linear batch, on the controller. Only device IDs are shared;
+# private keys, GUI credentials and remote state are never copied to the registry.
+- name: Collect live Syncthing device identities
+  set_fact:
+    syncthing_registry_live: >-
+      {{ {} if syncthing_cache_manage_only | bool else
+         dict(ansible_play_batch | zip(ansible_play_batch |
+             map('extract', hostvars, 'syncthing_local_device_id') | list)) }}
+  run_once: true
+
+- name: Reconcile persistent device registry on controller
+  command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/registry.py"
+    stdin: >-
+      {{ {
+        'live': syncthing_registry_live,
+        'manage_only': syncthing_cache_manage_only | bool,
+        'allowed': groups[syncthing_peer_group],
+        'enabled': syncthing_cache_enabled | bool,
+        'backends': syncthing_cache_backends,
+        'allow_offline': syncthing_allow_offline_peers | bool,
+        'strict': syncthing_cache_strict | bool,
+        'prune': syncthing_cache_prune | bool,
+        'remove': syncthing_cache_remove,
+        'reset': syncthing_cache_reset | bool,
+        'approve': syncthing_cache_approve,
+        'restore': syncthing_cache_restore
+      } | to_json }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: syncthing_registry_result
+  changed_when: false
+  no_log: true
+
+- name: Decode registry result
+  set_fact:
+    syncthing_registry_response: "{{ syncthing_registry_result.stdout | from_json }}"
+  run_once: true
+  no_log: true
+
+- name: Validate registry reconciliation
+  assert:
+    that:
+      - syncthing_registry_response.error is not defined
+    fail_msg: "{{ syncthing_registry_response.error | default('Registry reconciliation failed') }}"
+  run_once: true
+
+- name: Report registry availability warnings
+  debug:
+    msg: "{{ syncthing_registry_response.warnings }}"
+  when: syncthing_registry_response.warnings | length > 0
+  run_once: true
+
+- name: Publish resolved device IDs to the current batch
+  set_fact:
+    syncthing_device_ids: "{{ syncthing_registry_response.ids }}"
+  changed_when: syncthing_registry_response.changed | bool
+  run_once: true

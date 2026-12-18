@@ -1,0 +1,9 @@
+---
+- name: Configure Syncthing peers together
+  hosts: syncthing
+  gather_facts: false
+  become: true
+  strategy: linear
+  any_errors_fatal: true
+  roles:
+    - syncthing

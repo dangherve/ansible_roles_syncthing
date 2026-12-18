@@ -1,0 +1,259 @@
+---
+# All active settings below are OPTIONAL overrides: these are role defaults.
+# Conditional requirements are explained next to the relevant setting.
+# Do not put real credentials in this file; use Ansible Vault.
+
+## Installation and service account
+# Use official repository instead of distribution package.
+syncthing_use_official_repository: true
+# Official repository channel.
+syncthing_repository_channel: stable-v2
+# present or latest.
+syncthing_package_state: present
+# Local service user.
+syncthing_user: syncthing
+# Primary service group.
+syncthing_group: syncthing
+# Create/manage service account; false requires an existing account.
+syncthing_create_user: true
+# Supplementary groups; groups must already exist.
+syncthing_extra_groups: []
+# Persistent identity, database and configuration directory.
+syncthing_config_dir: /var/lib/syncthing
+# Grant CAP_CHOWN and CAP_FOWNER; opt in only if necessary.
+syncthing_allow_chown: false
+# Enable service at boot.
+syncthing_service_enabled: true
+# Desired service state, started or stopped.
+syncthing_service_state: started
+
+## Inventory and folders
+# Main inventory group of eligible devices.
+syncthing_peer_group: syncthing
+# Empty by default; define shared folders in group_vars. See full example below.
+syncthing_folders: []
+# Legacy variable retained; not consumed by the current role.
+syncthing_directories: []
+
+## GUI and credentials
+# Enable GUI/API.
+syncthing_gui_enabled: true
+# Bind address; keep loopback unless remote access is needed.
+syncthing_gui_address: '127.0.0.1:8384'
+# Enable TLS.
+syncthing_gui_https: true
+# Required for non-loopback enabled GUI; pair with password/hash.
+syncthing_gui_user: ''
+# Preferred precomputed bcrypt hash; store in Vault.
+syncthing_gui_password_hash: ''
+# Alternative plaintext password; store in Vault.
+syncthing_gui_password: ''
+# Required with plaintext and no hash: persistent 22-character bcrypt salt.
+syncthing_gui_password_salt: ''
+# Empty preserves generated/existing key; store explicit keys in Vault.
+syncthing_gui_api_key: ''
+# Enable custom TLS certificate deployment.
+syncthing_gui_custom_certificate: false
+# Required when custom certificate enabled: controller certificate path.
+syncthing_gui_certificate_src: ''
+# Required when custom certificate enabled: controller private key path.
+syncthing_gui_certificate_key_src: ''
+
+## Discovery, addresses and network
+# Advertised inventory addresses used by other role hosts; dynamic enables discovery.
+syncthing_peer_addresses: [dynamic]
+# Enable global discovery.
+syncthing_global_discovery: true
+# Enable LAN discovery.
+syncthing_local_discovery: true
+# Global discovery servers; default uses Syncthing public service.
+syncthing_discovery_servers: [default]
+# Listen endpoints; default enables standard listeners.
+syncthing_listen_addresses: [default]
+# Enable relay fallback.
+syncthing_relays_enabled: true
+# Enable NAT traversal.
+syncthing_nat_enabled: true
+# STUN endpoints.
+syncthing_stun_servers: [default]
+# Initial STUN keepalive in seconds.
+syncthing_stun_keepalive_start: 180
+# Minimum STUN keepalive in seconds.
+syncthing_stun_keepalive_min: 20
+# Reconnect interval in seconds.
+syncthing_reconnection_interval: 60
+
+## Bandwidth and performance
+# Global upload limit in KiB/s; 0 unlimited.
+syncthing_max_send_kbps: 0
+# Global download limit in KiB/s; 0 unlimited.
+syncthing_max_recv_kbps: 0
+# Apply bandwidth limits to LAN transfers.
+syncthing_limit_bandwidth_in_lan: false
+# Maximum concurrent syncing folders; 0 automatic.
+syncthing_max_folder_concurrency: 0
+# Default remote compression: metadata, always or never.
+syncthing_device_compression: metadata
+# Per-remote-device settings on this machine; example in host_vars.
+syncthing_device_overrides: {}
+
+## Prometheus metrics
+# Verify native /metrics endpoint; requires running GUI/service.
+syncthing_monitoring_enabled: false
+# Optional base URL; empty derives it from GUI settings.
+syncthing_monitoring_url: ''
+# Verify TLS certificate.
+syncthing_monitoring_validate_certs: true
+# Optional CA file path on managed machine.
+syncthing_monitoring_ca_path: ''
+
+## Persistent device registry (controller-side, no Syncthing master)
+# Optional; enable persistent identities across runs.
+syncthing_cache_enabled: true
+# Optional; permit known cached identities for unreachable peers.
+syncthing_allow_offline_peers: true
+# Optional; fail on every enabled backend outage instead of warning.
+syncthing_cache_strict: false
+# Optional; tombstone known devices removed from the main inventory group.
+# Use distinct registry paths/namespaces for distinct inventories.
+syncthing_cache_prune: true
+# Optional; management-only execution (no remote deployment).
+syncthing_cache_manage_only: false
+# Optional; management-only tombstone operations, not remote data deletion.
+syncthing_cache_remove: []
+syncthing_cache_reset: false
+# Optional; explicitly approved hostnames for live identity replacement/conflicts.
+syncthing_cache_approve: []
+# Optional; explicitly restore previously tombstoned hostnames from live IDs.
+syncthing_cache_restore: []
+
+# Optional; list of independently named backend instances. Repeat any type.
+# Each backend: name and type required; enabled=true, required=false,
+# read_only=false, timeout=10 are optional. Only local enabled by default.
+# All backends must represent the same inventory/registry namespace.
+syncthing_cache_backends:
+  - name: local
+    type: local
+    path: "{{ playbook_dir }}/.cache/syncthing"
+
+  # - name: ssh_site_a
+  #   type: ssh
+  #   host: storage-a.example.com  # SSH alias or hostname, not Ansible inventory alias unless resolvable
+  #   user: registry               # Optional; SSH config/default user otherwise
+  #   port: 22                     # Optional
+  #   path: /srv/ansible-cache/syncthing  # Required, writable by SSH user
+  #   identity_file: ~/.ssh/id_ed25519    # Optional; SSH agent/config otherwise
+  #   required: false
+  #   timeout: 10
+
+  # - name: ssh_site_b
+  #   type: ssh
+  #   host: storage-b.example.com
+  #   path: /srv/ansible-cache/syncthing
+
+  # - name: mariadb_site_a
+  #   type: mysql                  # mysql or mariadb; requires PyMySQL on controller
+  #   host: db-a.example.com
+  #   port: 3306
+  #   database: ansible             # Database must already exist
+  #   table: syncthing_registry_events
+  #   user: registry
+  #   password: "{{ vault_cache_password_a }}"
+  #   ssl_ca: /path/to/ca.pem       # Required for verified TLS unless allow_insecure=true
+
+  # - name: mariadb_site_b
+  #   type: mysql
+  #   host: db-b.example.com
+  #   database: ansible
+  #   user: registry
+  #   password: "{{ vault_cache_password_b }}"
+  #   ssl_ca: /path/to/ca.pem
+
+  # - name: redis_backup
+  #   type: redis                  # Requires redis Python package and durable Redis storage
+  #   host: redis.example.com
+  #   port: 6379
+  #   database: 2
+  #   prefix: 'syncthing:registry:event:'
+  #   user: registry               # Optional
+  #   password: "{{ vault_redis_password }}"
+  #   tls: true
+  #   ssl_ca: /path/to/ca.pem       # Optional if system CA trusts the certificate
+
+  # - name: git_backup
+  #   type: git                    # Existing private repo with initialized branch
+  #   repository: git@example.com:admin/device-registry.git
+  #   branch: main
+  #   read_only: false
+
+## Full folder example (commented so no folders are enabled by default)
+# # EXAMPLE ONLY: merge with your inventory; verify paths and permissions first.
+# # Required = must be specified for each folder; optional = may be omitted.
+# # Keep a single shared list; host_overrides changes local settings only.
+# syncthing_extra_groups: [exampleuser]  # Optional; group must exist.
+# syncthing_folders:
+#   - id: photos                     # Required: same unique ID on every peer.
+#     path: /home/exampleuser/photos    # Required effective absolute local path.
+#     label: Photos                  # Optional; default: id.
+#     peers: [storage_servers, server2]             # Optional; omitted/null/[] = all main-group hosts.
+#     type: sendreceive              # Optional: sendreceive, sendonly, receiveonly.
+#     paused: false                  # Optional; default false.
+#     watch: true                    # Optional; filesystem watcher, default true.
+#     watcher_delay: 10              # Optional; seconds, default 10.
+#     rescan_interval: 21600          # Optional; default 3600 s; 0 disables periodic scans.
+#     pull_order: random              # Optional: random, alphabetic, smallestFirst,
+#                                     # largestFirst, oldestFirst, newestFirst.
+#     create_directory: false         # Optional; default false; path must exist otherwise.
+#     owner: exampleuser                # Optional; default service user; only with create_directory.
+#     group: exampleuser                # Optional; default service group; only with create_directory.
+#     mode: '2770'                    # Optional; default '0750'; only with create_directory.
+#     ignore_permissions: true        # Optional; default false; preserve local permission policy.
+#     copy_ownership_from_parent: false # Optional; default false; may require CAP_CHOWN.
+#     sync_ownership: false           # Optional; default false; apply remote ownership.
+#     send_ownership: false           # Optional; default false; advertise local ownership.
+#     min_disk_free: 5                # Optional; default 1.
+#     min_disk_free_unit: '%'         # Optional; %, kB, MB, GB, TB; default %.
+#     max_conflicts: 10               # Optional; omitted uses native default; -1 unlimited.
+#     copiers: 0                      # Optional; 0 native automatic/default.
+#     hashers: 0                      # Optional; 0 native automatic/default.
+#     puller_max_pending_kib: 0       # Optional; 0 native default.
+#     max_concurrent_writes: 2        # Optional; default 2.
+#     ignore_patterns:                # Optional; absent leaves .stignore alone; [] clears it.
+#       - '*.tmp'
+#       - '*.swp'
+#       - '.DS_Store'
+#       - 'Thumbs.db'
+#     versioning:                     # Optional; absent disables versioning.
+#       type: staggered               # Empty string disables; see alternatives below.
+#       cleanup_interval: 3600        # Optional; seconds, default 3600; 0 disables periodic cleanup.
+#       path: ''                      # Optional; empty uses .stversions; custom path must be writable.
+#       params:                       # Type-specific settings; values expressed as strings.
+#         maxAge: '31536000'           # Seconds; 365 days; 0 = no maximum age.
+#     acl_enabled: false              # Optional; default false. Enable only after review.
+#     acl_parents: [/home/exampleuser]   # Optional; default []; grant traversal to service user.
+#     acl_recursive: false            # Optional; default false; true changes descendants.
+#     acl_default: true               # Optional; default true when ACL enabled.
+#     acl_entries:                    # Optional; defaults to service user with rwX/rwx.
+#       - entity: syncthing            # Required for each explicit ACL entry.
+#         etype: user                 # Optional; user (default) or group.
+#         permissions: rwX            # Optional; default rwX.
+#         default_permissions: rwx    # Optional; default rwx.
+#       - entity: exampleuser
+#         etype: user
+#         permissions: rwX
+#         default_permissions: rwx
+#     host_overrides:                 # Optional; default {}; lists replace, mappings merge.
+#       server2:                         # Inventory hostname; cannot override id/peers.
+#         path: /home/exampleuser/photos
+#         type: sendreceive
+#         pull_order: newestFirst
+#
+# # VERSIONING ALTERNATIVES: choose ONE versioning mapping per folder.
+# # Disabled (default): versioning: {type: ''}
+# # Trashcan: versioning: {type: trashcan, params: {cleanoutDays: '90'}}
+# # Simple: versioning: {type: simple, params: {keep: '5', cleanoutDays: '365'}}
+# # Staggered: versioning: {type: staggered, params: {maxAge: '31536000'}}
+# # External: versioning: {type: external, params: {command: '/usr/local/bin/archive-file %FOLDER_PATH% %FILE_PATH%'}}
+# # External requires a separately installed and tested archiving program.
+# # cleanoutDays=0 disables age expiration; maxAge=0 still allows staggered pruning.
+# # Only remote replacements/deletions are archived; histories stay local.

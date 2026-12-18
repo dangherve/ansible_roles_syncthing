@@ -1,0 +1,244 @@
+---
+- name: Validate inventory and folder IDs
+  assert:
+    that:
+      - syncthing_peer_group in groups
+      - inventory_hostname in groups[syncthing_peer_group]
+      - syncthing_folders | map(attribute='id') | list | unique | length == syncthing_folders | length
+      - syncthing_local_device_id | default('') | length > 0
+      - syncthing_effective_api_key | length > 0
+
+- name: Validate GUI credentials
+  assert:
+    that:
+      - (syncthing_gui_user | length > 0) == ((syncthing_gui_password_hash | length > 0) or (syncthing_gui_password | length > 0))
+      - syncthing_gui_password_hash | length > 0 or syncthing_gui_password | length == 0 or syncthing_gui_password_salt | length == 22
+      - not (syncthing_gui_enabled | bool) or syncthing_gui_address.startswith('127.0.0.1:') or (syncthing_gui_user | length > 0 and syncthing_gui_https | bool)
+  no_log: true
+
+# User configuration: peers is a list of inventory group names and/or hostnames.
+# Missing, null or empty peers selects the entire syncthing_peer_group.
+# item is the current folder dictionary from syncthing_folders.
+- name: Validate folder definitions
+  assert:
+    that:
+      - item.peers is not defined or item.peers is none or (item.peers is sequence and item.peers is not string and item.peers is not mapping)
+      - folder_entries | reject('string') | list | length == 0
+      - folder_entries | difference((groups.keys() | list) + groups['all']) | length == 0
+      - item.host_overrides | default({}) is mapping
+      - item.id | length > 0
+    fail_msg: >-
+      Invalid folder {{ item.id | default('unknown') }}. Use peers as a list
+      of inventory groups or hosts.
+      Unknown entries: {{ folder_entries | difference((groups.keys() | list) + groups['all']) | join(', ') }}.
+  vars:
+    folder_entries: "{{ item.peers | default([syncthing_peer_group], true) }}"
+  loop: "{{ syncthing_folders }}"
+  loop_control:
+    label: "{{ item.id | default('unknown') }}"
+
+- name: Initialize local folder and peer lists
+  set_fact:
+    syncthing_local_folders: []
+    syncthing_peer_hosts: []
+
+# Expand group names into hosts; literal hostnames pass through unchanged.
+# A group takes precedence if a host has the same name.
+# folder_peers includes the local host and all other folder participants.
+- name: Resolve folder peers
+  vars:
+    folder_entries: "{{ item.peers | default([syncthing_peer_group], true) }}"
+    folder_peers: >-
+      {%- set ns = namespace(hosts=[]) -%}
+      {%- for peer in folder_entries -%}
+        {%- set ns.hosts = ns.hosts + (groups[peer] if peer in groups else [peer]) -%}
+      {%- endfor -%}
+      {{ ns.hosts | unique | sort | list }}
+  block:
+    - name: Validate resolved folder peers
+      assert:
+        that:
+          - folder_peers | difference(groups[syncthing_peer_group]) | length == 0
+        fail_msg: >-
+          Folder {{ item.id }} has peers outside {{ syncthing_peer_group }}:
+          {{ folder_peers | difference(groups[syncthing_peer_group]) | join(', ') }}.
+      loop: "{{ syncthing_folders }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Validate local override keys
+      assert:
+        that:
+          - override is mapping
+          - override.keys() | list | intersect(['id', 'peers', 'peer_hosts', 'host_overrides']) | length == 0
+        fail_msg: "Folder {{ item.id }}: host overrides must not change shared identity or membership."
+      vars:
+        override: "{{ (item.host_overrides | default({})).get(inventory_hostname, {}) }}"
+      loop: "{{ syncthing_folders }}"
+      when: inventory_hostname in folder_peers
+
+    # Apply local overrides only after resolving shared membership.
+    # peer_hosts is generated internally for the XML template; never set it in inventory.
+    - name: Select folders local to this host
+      set_fact:
+        syncthing_local_folders: >-
+          {{ syncthing_local_folders + [item | combine((item.host_overrides | default({})).get(inventory_hostname, {}), recursive=true) | combine({'peer_hosts': folder_peers})] }}
+      loop: "{{ syncthing_folders }}"
+      loop_control:
+        label: "{{ item.id }}"
+      when: inventory_hostname in folder_peers
+
+# Combine participants across local folders, excluding this machine itself.
+# This is the list of remote devices to authorize in config.xml.
+- name: Collect authorized inventory peers
+  set_fact:
+    syncthing_peer_hosts: >-
+      {{ (syncthing_peer_hosts + item.peer_hosts)
+         | unique | difference([inventory_hostname]) | sort | list }}
+  loop: "{{ syncthing_local_folders }}"
+  loop_control:
+    label: "{{ item.id }}"
+
+# Resolved device IDs come from live initialization or the persistent registry.
+# Never drop offline peers from folder membership just because they are offline.
+- name: Ensure every required peer has a known identity
+  assert:
+    that:
+      - syncthing_device_ids.get(item, '') | length > 0
+    fail_msg: >-
+      Peer {{ item }} has no usable device ID. Initialize it online at least
+      once, recover its cache, or explicitly restore its verified identity.
+  loop: "{{ [inventory_hostname] + syncthing_peer_hosts }}"
+
+- name: Ensure local identity agrees with the registry
+  assert:
+    that:
+      - syncthing_device_ids[inventory_hostname] == syncthing_local_device_id
+
+- name: Ensure peer device identities are unique
+  assert:
+    that:
+      - device_ids | unique | length == device_ids | length
+    fail_msg: "Duplicate device IDs in local folder membership."
+  vars:
+    device_ids: "{{ ([inventory_hostname] + syncthing_peer_hosts) | map('extract', syncthing_device_ids) | list }}"
+
+- name: Validate effective local folder settings
+  assert:
+    that:
+      - item.path | default('') is match('^/')
+      - item.path != '/'
+      - item.type | default('sendreceive') in ['sendreceive', 'sendonly', 'receiveonly']
+      - item.pull_order | default('random') in ['random', 'alphabetic', 'smallestFirst', 'largestFirst', 'oldestFirst', 'newestFirst']
+      - item.min_disk_free | default(1) | float >= 0
+      - item.min_disk_free_unit | default('%') in ['%', 'kB', 'MB', 'GB', 'TB']
+      - item.versioning is not defined or item.versioning.type | default('') in ['', 'trashcan', 'simple', 'staggered', 'external']
+      - item.ignore_patterns is not defined or (item.ignore_patterns is sequence and item.ignore_patterns is not string and item.ignore_patterns is not mapping)
+  loop: "{{ syncthing_local_folders }}"
+  loop_control:
+    label: "{{ item.id }}"
+
+- name: Create explicitly requested directories only
+  file:
+    path: '{{ item.path }}'
+    state: directory
+    owner: '{{ item.owner | default(syncthing_user) }}'
+    group: '{{ item.group | default(syncthing_group) }}'
+    mode: '{{ item.mode | default("0750") }}'
+  loop: '{{ syncthing_local_folders }}'
+  when: item.create_directory | default(false) | bool
+
+- name: Verify configured folder paths already exist
+  stat:
+    path: '{{ item.path }}'
+  loop: '{{ syncthing_local_folders }}'
+  register: syncthing_folder_stats
+
+- name: Refuse missing synchronization directories
+  assert:
+    that: item.stat.isdir | default(false)
+  loop: '{{ syncthing_folder_stats.results }}'
+  loop_control:
+    label: '{{ item.item.path }}'
+
+- name: Configure optional folder ACLs
+  include_tasks: acl.yml
+  loop: "{{ syncthing_local_folders }}"
+  loop_control:
+    loop_var: sync_folder
+    label: "{{ sync_folder.id }}"
+  when: sync_folder.acl_enabled | default(false) | bool
+
+- name: Deploy explicitly managed ignore patterns
+  copy:
+    content: >-
+      {{ (item.ignore_patterns | join('\n')) ~ ('\n' if item.ignore_patterns | length else '') }}
+    dest: "{{ item.path }}/.stignore"
+    owner: "{{ syncthing_user }}"
+    group: "{{ syncthing_group }}"
+    mode: '0640'
+    backup: false
+  loop: "{{ syncthing_local_folders }}"
+  when: item.ignore_patterns is defined
+  loop_control:
+    label: "{{ item.id }}"
+
+- name: Create systemd drop-in directory
+  file:
+    path: '/etc/systemd/system/syncthing@{{ syncthing_user }}.service.d'
+    state: directory
+    mode: '0755'
+
+- name: Deploy systemd override
+  template:
+    src: override.conf.j2
+    dest: '/etc/systemd/system/syncthing@{{ syncthing_user }}.service.d/override.conf'
+    mode: '0644'
+  notify: Restart Syncthing
+
+# Deploy directly to the active configuration. Ansible creates a timestamped
+# backup of the previous file when its content changes. Syncthing can rewrite
+# XML defaults at runtime, so subsequent runs may legitimately report changes.
+- name: Deploy Syncthing configuration
+  template:
+    src: config.xml.j2
+    dest: '{{ syncthing_config_dir }}/config.xml'
+    owner: '{{ syncthing_user }}'
+    group: '{{ syncthing_group }}'
+    mode: '0600'
+    backup: true
+  no_log: true
+  diff: false
+  notify: Restart Syncthing
+
+- name: Deploy optional HTTPS certificate files
+  copy:
+    src: '{{ item.src }}'
+    dest: '{{ syncthing_config_dir }}/{{ item.dest }}'
+    owner: '{{ syncthing_user }}'
+    group: '{{ syncthing_group }}'
+    mode: '{{ item.mode }}'
+  loop:
+    - {src: '{{ syncthing_gui_certificate_src }}', dest: https-cert.pem, mode: '0644'}
+    - {src: '{{ syncthing_gui_certificate_key_src }}', dest: https-key.pem, mode: '0600'}
+  when: syncthing_gui_custom_certificate | bool
+  no_log: true
+  notify: Restart Syncthing
+
+- name: Apply service state
+  systemd:
+    name: 'syncthing@{{ syncthing_user }}.service'
+    enabled: '{{ syncthing_service_enabled }}'
+    state: '{{ syncthing_service_state }}'
+    daemon_reload: true
+
+# Apply config/drop-in changes before removing the legacy comparison file.
+- name: Apply pending Syncthing configuration changes
+  meta: flush_handlers
+
+# Migration only: the previous role kept a persistent desired XML snapshot.
+# The active config.xml and its timestamped backups are not removed here.
+- name: Remove obsolete Ansible configuration snapshot
+  file:
+    path: '{{ syncthing_config_dir }}/.ansible-config.xml'
+    state: absent

@@ -1,0 +1,94 @@
+---
+# EXAMPLE ONLY: merge with your inventory; verify paths and permissions first.
+# Required = must be specified for each folder; optional = may be omitted.
+# Keep a single shared list; host_overrides changes local settings only.
+syncthing_extra_groups: [exampleuser]  # Optional; group must exist.
+syncthing_folders:
+  - id: photos                     # Required: same unique ID on every peer.
+    path: /home/exampleuser/photos    # Required effective absolute local path.
+    label: Photos                  # Optional; default: id.
+    peers: [storage_servers, server2]             # Optional; omitted/null/[] = all main-group hosts.
+    type: sendreceive              # Optional: sendreceive, sendonly, receiveonly.
+    paused: false                  # Optional; default false.
+    watch: true                    # Optional; filesystem watcher, default true.
+    watcher_delay: 10              # Optional; seconds, default 10.
+    rescan_interval: 21600          # Optional; default 3600 s; 0 disables periodic scans.
+    pull_order: random              # Optional: random, alphabetic, smallestFirst,
+                                    # largestFirst, oldestFirst, newestFirst.
+    create_directory: false         # Optional; default false; path must exist otherwise.
+    owner: exampleuser                # Optional; default service user; only with create_directory.
+    group: exampleuser                # Optional; default service group; only with create_directory.
+    mode: '2770'                    # Optional; default '0750'; only with create_directory.
+    ignore_permissions: true        # Optional; default false; preserve local permission policy.
+    copy_ownership_from_parent: false # Optional; default false; may require CAP_CHOWN.
+    sync_ownership: false           # Optional; default false; apply remote ownership.
+    send_ownership: false           # Optional; default false; advertise local ownership.
+    min_disk_free: 5                # Optional; default 1.
+    min_disk_free_unit: '%'         # Optional; %, kB, MB, GB, TB; default %.
+    max_conflicts: 10               # Optional; omitted uses native default; -1 unlimited.
+    copiers: 0                      # Optional; 0 native automatic/default.
+    hashers: 0                      # Optional; 0 native automatic/default.
+    puller_max_pending_kib: 0       # Optional; 0 native default.
+    max_concurrent_writes: 2        # Optional; default 2.
+    ignore_patterns:                # Optional; absent leaves .stignore alone; [] clears it.
+      - '*.tmp'
+      - '*.swp'
+      - '.DS_Store'
+      - 'Thumbs.db'
+    versioning:                     # Optional; absent disables versioning.
+      type: staggered               # Empty string disables; see alternatives below.
+      cleanup_interval: 3600        # Optional; seconds, default 3600; 0 disables periodic cleanup.
+      path: ''                      # Optional; empty uses .stversions; custom path must be writable.
+      params:                       # Type-specific settings; values expressed as strings.
+        maxAge: '31536000'           # Seconds; 365 days; 0 = no maximum age.
+    acl_enabled: false              # Optional; default false. Enable only after review.
+    acl_parents: [/home/exampleuser]   # Optional; default []; grant traversal to service user.
+    acl_recursive: false            # Optional; default false; true changes descendants.
+    acl_default: true               # Optional; default true when ACL enabled.
+    acl_entries:                    # Optional; defaults to service user with rwX/rwx.
+      - entity: syncthing            # Required for each explicit ACL entry.
+        etype: user                 # Optional; user (default) or group.
+        permissions: rwX            # Optional; default rwX.
+        default_permissions: rwx    # Optional; default rwx.
+      - entity: exampleuser
+        etype: user
+        permissions: rwX
+        default_permissions: rwx
+    host_overrides:                 # Optional; default {}; lists replace, mappings merge.
+      server2:                         # Inventory hostname; cannot override id/peers.
+        path: /home/exampleuser/photos
+        type: sendreceive
+        pull_order: newestFirst
+
+# VERSIONING ALTERNATIVES: choose ONE versioning mapping per folder.
+# Disabled (default): versioning: {type: ''}
+# Trashcan: versioning: {type: trashcan, params: {cleanoutDays: '90'}}
+# Simple: versioning: {type: simple, params: {keep: '5', cleanoutDays: '365'}}
+# Staggered: versioning: {type: staggered, params: {maxAge: '31536000'}}
+# External: versioning: {type: external, params: {command: '/usr/local/bin/archive-file %FOLDER_PATH% %FILE_PATH%'}}
+# External requires a separately installed and tested archiving program.
+# cleanoutDays=0 disables age expiration; maxAge=0 still allows staggered pruning.
+# Only remote replacements/deletions are archived; histories stay local.
+
+# Persistent registry configuration (optional; local storage is enabled by default).
+# Define once for all Syncthing hosts; repeat backend types as needed.
+# syncthing_cache_backends:
+#   - name: local
+#     type: local
+#     path: "{{ playbook_dir }}/.cache/syncthing"
+#   - name: ssh_site_a
+#     type: ssh
+#     host: storage-a.example.com
+#     path: /srv/ansible-cache/syncthing
+#   - name: ssh_site_b
+#     type: ssh
+#     host: storage-b.example.com
+#     path: /srv/ansible-cache/syncthing
+#   - name: db_site_a
+#     type: mysql
+#     host: db-a.example.com
+#     database: ansible
+#     user: registry
+#     password: "{{ vault_cache_password_a }}"
+#     ssl_ca: /path/to/ca.pem
+# See defaults/main.yml for all backend types and optional properties.

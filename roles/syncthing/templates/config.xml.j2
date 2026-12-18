@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration version="{{ syncthing_config_version }}">
+  {# FOLDERS: local paths, synchronization behavior and shared device IDs. #}
+  {% for folder in syncthing_local_folders %}
+  <folder
+    id="{{ folder.id | e }}"
+    label="{{ folder.label | default(folder.id) | e }}"
+    path="{{ folder.path | e }}"
+    type="{{ folder.type | default('sendreceive') | e }}"
+    rescanIntervalS="{{ folder.rescan_interval | default(3600) }}"
+    fsWatcherEnabled="{{ folder.watch | default(true) | bool | lower }}"
+    fsWatcherDelayS="{{ folder.watcher_delay | default(10) }}"
+    ignorePerms="{{ folder.ignore_permissions | default(false) | bool | lower }}">
+
+    {# All participants, including the local device. #}
+    {% for host in folder.peer_hosts %}
+    <device id="{{ syncthing_device_ids[host] | e }}"/>
+    {% endfor %}
+
+    {# Disk protection and synchronization scheduling. #}
+    <minDiskFree unit="{{ folder.min_disk_free_unit | default('%') | e }}">{{ folder.min_disk_free | default(1) }}</minDiskFree>
+    <paused>{{ folder.paused | default(false) | bool | lower }}</paused>
+    <order>{{ folder.pull_order | default('random') | e }}</order>
+
+    {# Transfer and hashing performance. #}
+    <copiers>{{ folder.copiers | default(0) }}</copiers>
+    <hashers>{{ folder.hashers | default(0) }}</hashers>
+    <pullerMaxPendingKiB>{{ folder.puller_max_pending_kib | default(0) }}</pullerMaxPendingKiB>
+    <maxConcurrentWrites>{{ folder.max_concurrent_writes | default(2) }}</maxConcurrentWrites>
+    {% if folder.max_conflicts is defined %}
+    <maxConflicts>{{ folder.max_conflicts }}</maxConflicts>
+    {% endif %}
+
+    {# Local ownership and optional ownership synchronization. #}
+    <copyOwnershipFromParent>{{ folder.copy_ownership_from_parent | default(false) | bool | lower }}</copyOwnershipFromParent>
+    <syncOwnership>{{ folder.sync_ownership | default(false) | bool | lower }}</syncOwnership>
+    <sendOwnership>{{ folder.send_ownership | default(false) | bool | lower }}</sendOwnership>
+
+    {# Versioning is omitted when not configured. #}
+    {% if folder.versioning is defined %}
+    <versioning type="{{ folder.versioning.type | default('') | e }}">
+      {% for key, value in folder.versioning.params | default({}) | dictsort %}
+      <param key="{{ key | e }}" val="{{ value | string | e }}"/>
+      {% endfor %}
+      <cleanupIntervalS>{{ folder.versioning.cleanup_interval | default(3600) }}</cleanupIntervalS>
+      <fsPath>{{ folder.versioning.path | default('') | e }}</fsPath>
+      <fsType>basic</fsType>
+    </versioning>
+    {% endif %}
+  </folder>
+  {% endfor %}
+
+  {# LOCAL DEVICE: its identity is generated during initialization. #}
+  <device
+    id="{{ syncthing_local_device_id | e }}"
+    name="{{ inventory_hostname | e }}"
+    compression="metadata">
+    <address>dynamic</address>
+  </device>
+
+  {# REMOTE DEVICES: connection-specific overrides take precedence. #}
+  {% for host in syncthing_peer_hosts %}
+    {% set peer = syncthing_device_overrides.get(host, {}) %}
+    {# Resolve advertised addresses and compression before emitting XML. #}
+    {% set compression = peer.compression | default(
+        hostvars[host].syncthing_device_compression | default('metadata')
+    ) %}
+    {% set addresses = peer.addresses | default(
+        hostvars[host].syncthing_device_addresses | default(
+            hostvars[host].syncthing_peer_addresses | default(['dynamic'])
+        )
+    ) %}
+  <device
+    id="{{ syncthing_device_ids[host] | e }}"
+    name="{{ host | e }}"
+    compression="{{ compression | e }}"
+    introducer="false">
+    {% for address in addresses %}
+    <address>{{ address | e }}</address>
+    {% endfor %}
+
+    {# Explicit sharing only; per-device bandwidth limits are KiB/s. #}
+    <autoAcceptFolders>false</autoAcceptFolders>
+    <paused>{{ peer.paused | default(false) | bool | lower }}</paused>
+    <maxSendKbps>{{ peer.max_send_kbps | default(0) }}</maxSendKbps>
+    <maxRecvKbps>{{ peer.max_recv_kbps | default(0) }}</maxRecvKbps>
+    <maxRequestKiB>{{ peer.max_request_kib | default(0) }}</maxRequestKiB>
+  </device>
+  {% endfor %}
+
+  {# GUI: listener, TLS, credentials and API key. #}
+  <gui
+    enabled="{{ syncthing_gui_enabled | bool | lower }}"
+    tls="{{ syncthing_gui_https | bool | lower }}">
+    <address>{{ syncthing_gui_address | e }}</address>
+    <user>{{ syncthing_gui_user | e }}</user>
+    {# Prefer a supplied hash; otherwise hash the plaintext password. #}
+    {% if syncthing_gui_password_hash | default('') | length > 0 %}
+    <password>{{ syncthing_gui_password_hash | e }}</password>
+    {% elif syncthing_gui_password | length > 0 %}
+    <password>{{ syncthing_gui_password | password_hash('bcrypt', salt=syncthing_gui_password_salt, rounds=12, ident='2b') | e }}</password>
+    {% else %}
+    <password></password>
+    {% endif %}
+    <apikey>{{ syncthing_effective_api_key | e }}</apikey>
+  </gui>
+
+  {# GLOBAL OPTIONS #}
+  <options>
+    {# Listeners and discovery service endpoints. #}
+    {% for address in syncthing_listen_addresses %}
+    <listenAddress>{{ address | e }}</listenAddress>
+    {% endfor %}
+    {% for server in syncthing_discovery_servers %}
+    <globalAnnounceServer>{{ server | e }}</globalAnnounceServer>
+    {% endfor %}
+    {% for server in syncthing_stun_servers %}
+    <stunServer>{{ server | e }}</stunServer>
+    {% endfor %}
+
+    {# Discovery, NAT traversal and relays. #}
+    <globalAnnounceEnabled>{{ syncthing_global_discovery | bool | lower }}</globalAnnounceEnabled>
+    <localAnnounceEnabled>{{ syncthing_local_discovery | bool | lower }}</localAnnounceEnabled>
+    <relaysEnabled>{{ syncthing_relays_enabled | bool | lower }}</relaysEnabled>
+    <natEnabled>{{ syncthing_nat_enabled | bool | lower }}</natEnabled>
+    <stunKeepaliveStartS>{{ syncthing_stun_keepalive_start }}</stunKeepaliveStartS>
+    <stunKeepaliveMinS>{{ syncthing_stun_keepalive_min }}</stunKeepaliveMinS>
+
+    {# Global bandwidth limits and concurrency. #}
+    <maxSendKbps>{{ syncthing_max_send_kbps }}</maxSendKbps>
+    <maxRecvKbps>{{ syncthing_max_recv_kbps }}</maxRecvKbps>
+    <limitBandwidthInLan>{{ syncthing_limit_bandwidth_in_lan | bool | lower }}</limitBandwidthInLan>
+    <maxFolderConcurrency>{{ syncthing_max_folder_concurrency }}</maxFolderConcurrency>
+    <reconnectionIntervalS>{{ syncthing_reconnection_interval }}</reconnectionIntervalS>
+
+    {# Disable telemetry, automatic upgrades and browser launching. #}
+    <urAccepted>-1</urAccepted>
+    <crashReportingEnabled>false</crashReportingEnabled>
+    <autoUpgradeIntervalH>0</autoUpgradeIntervalH>
+    <startBrowser>false</startBrowser>
+  </options>
+</configuration>

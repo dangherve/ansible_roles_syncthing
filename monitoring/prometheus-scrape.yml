@@ -1,0 +1,37 @@
+# Merge these jobs into the existing Prometheus scrape_configs list.
+# Use a private VPN address or a trusted HTTPS reverse proxy.
+# Each key file must contain that instance's API key, readable by Prometheus only.
+scrape_configs:
+  - job_name: syncthing-server1
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 30s
+    http_headers:
+      X-API-Key:
+        files: [/etc/prometheus/secrets/syncthing-server1.key]
+    tls_config:
+      ca_file: /etc/prometheus/certs/syncthing-server1-ca.pem
+    static_configs:
+      - targets: ['server1.example.invalid:8384']
+  - job_name: syncthing-server3
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 30s
+    http_headers:
+      X-API-Key:
+        files: [/etc/prometheus/secrets/syncthing-server3.key]
+    tls_config:
+      ca_file: /etc/prometheus/certs/syncthing-server3-ca.pem
+    static_configs:
+      - targets: ['server3.example.invalid:8384']
+  - job_name: syncthing-server2
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 30s
+    http_headers:
+      X-API-Key:
+        files: [/etc/prometheus/secrets/syncthing-server2.key]
+    tls_config:
+      ca_file: /etc/prometheus/certs/syncthing-server2-ca.pem
+    static_configs:
+      - targets: ['server2.example.invalid:8384']

@@ -1,0 +1,36 @@
+---
+- name: Install ACL utilities
+  apt:
+    name: acl
+    state: present
+
+- name: Grant traversal on explicitly selected parent directories
+  ansible.posix.acl:
+    path: "{{ item }}"
+    entity: "{{ syncthing_user }}"
+    etype: user
+    permissions: x
+    state: present
+  loop: "{{ sync_folder.acl_parents | default([]) }}"
+
+- name: Grant access to synchronized files and directories
+  ansible.posix.acl:
+    path: "{{ sync_folder.path }}"
+    entity: "{{ item.entity }}"
+    etype: "{{ item.etype | default('user') }}"
+    permissions: "{{ item.permissions | default('rwX') }}"
+    recursive: "{{ sync_folder.acl_recursive | default(false) | bool }}"
+    state: present
+  loop: "{{ sync_folder.acl_entries | default([{'entity': syncthing_user}]) }}"
+
+- name: Set inherited ACLs on directories
+  ansible.posix.acl:
+    path: "{{ sync_folder.path }}"
+    entity: "{{ item.entity }}"
+    etype: "{{ item.etype | default('user') }}"
+    permissions: "{{ item.default_permissions | default('rwx') }}"
+    default: true
+    recursive: "{{ sync_folder.acl_recursive | default(false) | bool }}"
+    state: present
+  loop: "{{ sync_folder.acl_entries | default([{'entity': syncthing_user}]) }}"
+  when: sync_folder.acl_default | default(true) | bool

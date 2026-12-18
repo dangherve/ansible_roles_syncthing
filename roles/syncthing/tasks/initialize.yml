@@ -1,0 +1,50 @@
+---
+- name: Create persistent state directory
+  file:
+    path: '{{ syncthing_config_dir }}'
+    state: directory
+    owner: '{{ syncthing_user }}'
+    group: '{{ syncthing_group }}'
+    mode: '0700'
+
+- name: Inspect identity files and configuration
+  stat:
+    path: '{{ syncthing_config_dir }}/{{ item }}'
+  loop: [cert.pem, key.pem, config.xml]
+  register: syncthing_state_files
+
+- name: Refuse partial identity or configuration without identity
+  assert:
+    that:
+      - syncthing_state_files.results[0].stat.exists == syncthing_state_files.results[1].stat.exists
+      - not syncthing_state_files.results[2].stat.exists or syncthing_state_files.results[0].stat.exists
+
+- name: Initialize identity and configuration
+  command:
+    argv: [syncthing, generate, '--home={{ syncthing_config_dir }}']
+    creates: '{{ syncthing_config_dir }}/config.xml'
+  become_user: '{{ syncthing_user }}'
+  become: true
+
+- name: Read device ID
+  command:
+    argv: [syncthing, device-id, '--home={{ syncthing_config_dir }}']
+  become: true
+  become_user: '{{ syncthing_user }}'
+  register: syncthing_id_result
+  changed_when: false
+
+- name: Read existing configuration for schema version and API key
+  slurp:
+    src: '{{ syncthing_config_dir }}/config.xml'
+  register: syncthing_existing_config
+  no_log: true
+
+- name: Extract local facts
+  set_fact:
+    syncthing_local_device_id: '{{ syncthing_id_result.stdout | trim }}'
+    syncthing_config_version: >-
+      {{ (syncthing_existing_config.content | b64decode | regex_findall('<configuration[^>]*version="([0-9]+)"')) | first }}
+    syncthing_effective_api_key: >-
+      {{ syncthing_gui_api_key | default('', true) or ((syncthing_existing_config.content | b64decode | regex_findall('<apikey>([^<]+)</apikey>')) | first | default('')) }}
+  no_log: true

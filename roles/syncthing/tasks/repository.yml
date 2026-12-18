@@ -1,0 +1,34 @@
+---
+- name: Install APT dependencies
+  apt:
+    name:
+      - ca-certificates
+      - python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create APT keyring directory
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Download Syncthing repository signing key
+  get_url:
+    url: https://syncthing.net/release-key.gpg
+    dest: /etc/apt/keyrings/syncthing-archive-keyring.gpg
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Add Syncthing APT repository
+  apt_repository:
+    repo: >-
+      deb [signed-by=/etc/apt/keyrings/syncthing-archive-keyring.gpg]
+      https://apt.syncthing.net/ syncthing {{ syncthing_repository_channel }}
+    filename: syncthing
+    state: present
+    update_cache: true

@@ -1,0 +1,5 @@
+[Service]
+Environment="STHOMEDIR={{ syncthing_config_dir }}"
+{% if syncthing_allow_chown | bool %}
+AmbientCapabilities=CAP_CHOWN CAP_FOWNER
+{% endif %}

@@ -1,0 +1,40 @@
+---
+# Use a single linear play with gather_facts: false and no serial batches.
+# The registry settings must be shared across all participating hosts.
+- name: Validate registry execution settings
+  assert:
+    that:
+      - syncthing_peer_group in groups
+      - ansible_play_batch | difference(groups[syncthing_peer_group]) | length == 0
+      - ansible_play_batch | sort == ansible_play_hosts_all | sort
+      - not ansible_check_mode
+      - not (syncthing_cache_manage_only | bool) or syncthing_cache_enabled | bool
+      - syncthing_cache_manage_only | bool or (not (syncthing_cache_reset | bool) and syncthing_cache_remove | length == 0)
+    fail_msg: >-
+      Use one linear batch of eligible inventory hosts, a real deployment (not check mode), and
+      syncthing_cache_manage_only=true for explicit cache remove/reset operations.
+  run_once: true
+
+# Management mode never connects to the Syncthing machines or modifies XML.
+- import_tasks: cache.yml
+  when: syncthing_cache_manage_only | bool
+
+- name: Initialize and configure reachable Syncthing hosts
+  when: not syncthing_cache_manage_only | bool
+  block:
+    - import_tasks: availability.yml
+
+    - import_tasks: repository.yml
+      when: syncthing_use_official_repository | bool
+
+    - import_tasks: install.yml
+
+    - import_tasks: initialize.yml
+
+    # A linear task barrier ensures all reachable device IDs are available.
+    - import_tasks: cache.yml
+
+    - import_tasks: configure.yml
+
+    - import_tasks: monitoring.yml
+      when: syncthing_monitoring_enabled | bool
