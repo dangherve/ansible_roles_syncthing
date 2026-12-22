@@ -22,6 +22,8 @@
 - name: Initialize and configure reachable Syncthing hosts
   when: not syncthing_cache_manage_only | bool
   block:
+    - import_tasks: validate.yml
+
     - import_tasks: availability.yml
 
     - import_tasks: repository.yml

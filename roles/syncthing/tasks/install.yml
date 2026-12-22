@@ -25,3 +25,4 @@
     shell: /usr/sbin/nologin
     state: present
   when: syncthing_create_user | bool
+  notify: Restart Syncthing

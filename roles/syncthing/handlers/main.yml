@@ -4,4 +4,7 @@
     name: 'syncthing@{{ syncthing_user }}.service'
     state: restarted
     daemon_reload: true
-  when: syncthing_service_state == 'started'
+  # A changed XML already stopped and started the service in configure.yml.
+  when:
+    - syncthing_service_state == 'started'
+    - not (syncthing_config_needs_update | default(false) | bool)

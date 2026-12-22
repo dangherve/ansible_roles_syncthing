@@ -32,8 +32,6 @@ syncthing_service_state: started
 syncthing_peer_group: syncthing
 # Empty by default; define shared folders in group_vars. See full example below.
 syncthing_folders: []
-# Legacy variable retained; not consumed by the current role.
-syncthing_directories: []
 
 ## GUI and credentials
 # Enable GUI/API.
@@ -115,6 +113,7 @@ syncthing_allow_offline_peers: true
 # Optional; fail on every enabled backend outage instead of warning.
 syncthing_cache_strict: false
 # Optional; tombstone known devices removed from the main inventory group.
+# Every pruning controller must use the current complete inventory.
 # Use distinct registry paths/namespaces for distinct inventories.
 syncthing_cache_prune: true
 # Optional; management-only execution (no remote deployment).
@@ -213,7 +212,7 @@ syncthing_cache_backends:
 #     send_ownership: false           # Optional; default false; advertise local ownership.
 #     min_disk_free: 5                # Optional; default 1.
 #     min_disk_free_unit: '%'         # Optional; %, kB, MB, GB, TB; default %.
-#     max_conflicts: 10               # Optional; omitted uses native default; -1 unlimited.
+#     max_conflicts: 10               # Optional; 10 by default; -1 unlimited.
 #     copiers: 0                      # Optional; 0 native automatic/default.
 #     hashers: 0                      # Optional; 0 native automatic/default.
 #     puller_max_pending_kib: 0       # Optional; 0 native default.

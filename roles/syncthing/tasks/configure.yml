@@ -1,103 +1,10 @@
 ---
-- name: Validate inventory and folder IDs
+- name: Validate initialized identity and API key
   assert:
     that:
-      - syncthing_peer_group in groups
-      - inventory_hostname in groups[syncthing_peer_group]
-      - syncthing_folders | map(attribute='id') | list | unique | length == syncthing_folders | length
       - syncthing_local_device_id | default('') | length > 0
       - syncthing_effective_api_key | length > 0
-
-- name: Validate GUI credentials
-  assert:
-    that:
-      - (syncthing_gui_user | length > 0) == ((syncthing_gui_password_hash | length > 0) or (syncthing_gui_password | length > 0))
-      - syncthing_gui_password_hash | length > 0 or syncthing_gui_password | length == 0 or syncthing_gui_password_salt | length == 22
-      - not (syncthing_gui_enabled | bool) or syncthing_gui_address.startswith('127.0.0.1:') or (syncthing_gui_user | length > 0 and syncthing_gui_https | bool)
   no_log: true
-
-# User configuration: peers is a list of inventory group names and/or hostnames.
-# Missing, null or empty peers selects the entire syncthing_peer_group.
-# item is the current folder dictionary from syncthing_folders.
-- name: Validate folder definitions
-  assert:
-    that:
-      - item.peers is not defined or item.peers is none or (item.peers is sequence and item.peers is not string and item.peers is not mapping)
-      - folder_entries | reject('string') | list | length == 0
-      - folder_entries | difference((groups.keys() | list) + groups['all']) | length == 0
-      - item.host_overrides | default({}) is mapping
-      - item.id | length > 0
-    fail_msg: >-
-      Invalid folder {{ item.id | default('unknown') }}. Use peers as a list
-      of inventory groups or hosts.
-      Unknown entries: {{ folder_entries | difference((groups.keys() | list) + groups['all']) | join(', ') }}.
-  vars:
-    folder_entries: "{{ item.peers | default([syncthing_peer_group], true) }}"
-  loop: "{{ syncthing_folders }}"
-  loop_control:
-    label: "{{ item.id | default('unknown') }}"
-
-- name: Initialize local folder and peer lists
-  set_fact:
-    syncthing_local_folders: []
-    syncthing_peer_hosts: []
-
-# Expand group names into hosts; literal hostnames pass through unchanged.
-# A group takes precedence if a host has the same name.
-# folder_peers includes the local host and all other folder participants.
-- name: Resolve folder peers
-  vars:
-    folder_entries: "{{ item.peers | default([syncthing_peer_group], true) }}"
-    folder_peers: >-
-      {%- set ns = namespace(hosts=[]) -%}
-      {%- for peer in folder_entries -%}
-        {%- set ns.hosts = ns.hosts + (groups[peer] if peer in groups else [peer]) -%}
-      {%- endfor -%}
-      {{ ns.hosts | unique | sort | list }}
-  block:
-    - name: Validate resolved folder peers
-      assert:
-        that:
-          - folder_peers | difference(groups[syncthing_peer_group]) | length == 0
-        fail_msg: >-
-          Folder {{ item.id }} has peers outside {{ syncthing_peer_group }}:
-          {{ folder_peers | difference(groups[syncthing_peer_group]) | join(', ') }}.
-      loop: "{{ syncthing_folders }}"
-      loop_control:
-        label: "{{ item.id }}"
-
-    - name: Validate local override keys
-      assert:
-        that:
-          - override is mapping
-          - override.keys() | list | intersect(['id', 'peers', 'peer_hosts', 'host_overrides']) | length == 0
-        fail_msg: "Folder {{ item.id }}: host overrides must not change shared identity or membership."
-      vars:
-        override: "{{ (item.host_overrides | default({})).get(inventory_hostname, {}) }}"
-      loop: "{{ syncthing_folders }}"
-      when: inventory_hostname in folder_peers
-
-    # Apply local overrides only after resolving shared membership.
-    # peer_hosts is generated internally for the XML template; never set it in inventory.
-    - name: Select folders local to this host
-      set_fact:
-        syncthing_local_folders: >-
-          {{ syncthing_local_folders + [item | combine((item.host_overrides | default({})).get(inventory_hostname, {}), recursive=true) | combine({'peer_hosts': folder_peers})] }}
-      loop: "{{ syncthing_folders }}"
-      loop_control:
-        label: "{{ item.id }}"
-      when: inventory_hostname in folder_peers
-
-# Combine participants across local folders, excluding this machine itself.
-# This is the list of remote devices to authorize in config.xml.
-- name: Collect authorized inventory peers
-  set_fact:
-    syncthing_peer_hosts: >-
-      {{ (syncthing_peer_hosts + item.peer_hosts)
-         | unique | difference([inventory_hostname]) | sort | list }}
-  loop: "{{ syncthing_local_folders }}"
-  loop_control:
-    label: "{{ item.id }}"
 
 # Resolved device IDs come from live initialization or the persistent registry.
 # Never drop offline peers from folder membership just because they are offline.
@@ -122,21 +29,6 @@
     fail_msg: "Duplicate device IDs in local folder membership."
   vars:
     device_ids: "{{ ([inventory_hostname] + syncthing_peer_hosts) | map('extract', syncthing_device_ids) | list }}"
-
-- name: Validate effective local folder settings
-  assert:
-    that:
-      - item.path | default('') is match('^/')
-      - item.path != '/'
-      - item.type | default('sendreceive') in ['sendreceive', 'sendonly', 'receiveonly']
-      - item.pull_order | default('random') in ['random', 'alphabetic', 'smallestFirst', 'largestFirst', 'oldestFirst', 'newestFirst']
-      - item.min_disk_free | default(1) | float >= 0
-      - item.min_disk_free_unit | default('%') in ['%', 'kB', 'MB', 'GB', 'TB']
-      - item.versioning is not defined or item.versioning.type | default('') in ['', 'trashcan', 'simple', 'staggered', 'external']
-      - item.ignore_patterns is not defined or (item.ignore_patterns is sequence and item.ignore_patterns is not string and item.ignore_patterns is not mapping)
-  loop: "{{ syncthing_local_folders }}"
-  loop_control:
-    label: "{{ item.id }}"
 
 - name: Create explicitly requested directories only
   file:
@@ -196,9 +88,48 @@
     mode: '0644'
   notify: Restart Syncthing
 
-# Deploy directly to the active configuration. Ansible creates a timestamped
-# backup of the previous file when its content changes. Syncthing can rewrite
-# XML defaults at runtime, so subsequent runs may legitimately report changes.
+# Compare the generated XML with the active XML without storing a second copy.
+# Syncthing adds unmanaged defaults and may change ordering/formatting.
+# Render in each inventory host's context, before delegating the comparison.
+- name: Render desired Syncthing configuration in memory
+  set_fact:
+    syncthing_desired_xml: "{{ lookup('template', 'config.xml.j2') }}"
+  no_log: true
+
+- name: Read active Syncthing configuration before comparison
+  slurp:
+    src: '{{ syncthing_config_dir }}/config.xml'
+  register: syncthing_active_xml
+  no_log: true
+
+- name: Compare managed Syncthing configuration
+  command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ role_path }}/files/compare_config.py"
+    stdin: >-
+      {{ {'desired': hostvars[inventory_hostname].syncthing_desired_xml,
+          'actual': hostvars[inventory_hostname].syncthing_active_xml.content | b64decode} | to_json }}
+  delegate_to: localhost
+  become: false
+  register: syncthing_config_comparison
+  changed_when: false
+  failed_when: syncthing_config_comparison.rc not in [0, 1]
+  no_log: true
+
+- name: Record whether active configuration needs updating
+  set_fact:
+    syncthing_config_needs_update: "{{ syncthing_config_comparison.rc == 1 }}"
+
+# The running process may rewrite config.xml; stop it before replacement.
+# Apply service state below starts it again only when requested.
+- name: Stop Syncthing before replacing its configuration
+  systemd:
+    name: 'syncthing@{{ syncthing_user }}.service'
+    state: stopped
+    daemon_reload: true
+  when: syncthing_config_needs_update | bool
+
 - name: Deploy Syncthing configuration
   template:
     src: config.xml.j2
@@ -207,9 +138,16 @@
     group: '{{ syncthing_group }}'
     mode: '0600'
     backup: true
+  when: syncthing_config_needs_update | bool
   no_log: true
   diff: false
-  notify: Restart Syncthing
+
+- name: Ensure configuration permissions even when XML is unchanged
+  file:
+    path: '{{ syncthing_config_dir }}/config.xml'
+    owner: '{{ syncthing_user }}'
+    group: '{{ syncthing_group }}'
+    mode: '0600'
 
 - name: Deploy optional HTTPS certificate files
   copy:

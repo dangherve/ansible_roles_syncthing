@@ -25,7 +25,7 @@ syncthing_folders:
     send_ownership: false           # Optional; default false; advertise local ownership.
     min_disk_free: 5                # Optional; default 1.
     min_disk_free_unit: '%'         # Optional; %, kB, MB, GB, TB; default %.
-    max_conflicts: 10               # Optional; omitted uses native default; -1 unlimited.
+    max_conflicts: 10               # Optional; 10 by default; -1 unlimited.
     copiers: 0                      # Optional; 0 native automatic/default.
     hashers: 0                      # Optional; 0 native automatic/default.
     puller_max_pending_kib: 0       # Optional; 0 native default.

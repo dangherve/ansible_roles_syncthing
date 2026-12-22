@@ -1,0 +1,187 @@
+---
+- name: Validate inventory and folder list
+  assert:
+    that:
+      - syncthing_peer_group in groups
+      - inventory_hostname in groups[syncthing_peer_group]
+      - syncthing_folders is sequence and syncthing_folders is not string and syncthing_folders is not mapping
+      - syncthing_folders | reject('mapping') | list | length == 0
+      - syncthing_folders | selectattr('id', 'defined') | list | length == syncthing_folders | length
+      - syncthing_folders | map(attribute='id') | list | unique | length == syncthing_folders | length
+
+- name: Validate GUI credentials
+  assert:
+    that:
+      - (syncthing_gui_user | length > 0) == ((syncthing_gui_password_hash | length > 0) or (syncthing_gui_password | length > 0))
+      - syncthing_gui_password_hash | length > 0 or syncthing_gui_password | length == 0 or syncthing_gui_password_salt | length == 22
+      - not (syncthing_gui_enabled | bool) or syncthing_gui_address.startswith('127.0.0.1:') or (syncthing_gui_user | length > 0 and syncthing_gui_https | bool)
+  no_log: true
+
+# User configuration: peers is a list of inventory group names and/or hostnames.
+# Missing, null or empty peers selects the entire syncthing_peer_group.
+# item is the current folder dictionary from syncthing_folders.
+- name: Validate folder definitions
+  assert:
+    that:
+      - item.peer_group is not defined and item.peer_groups is not defined
+      - item.peers is not defined or item.peers is none or (item.peers is sequence and item.peers is not string and item.peers is not mapping)
+      - folder_entries | reject('string') | list | length == 0
+      - folder_entries | difference((groups.keys() | list) + groups['all']) | length == 0
+      - item.host_overrides | default({}) is mapping
+      - item.id is string and item.id | length > 0
+    fail_msg: >-
+      Invalid folder {{ item.id | default('unknown') }}. Use peers as a list
+      of inventory groups or hosts.
+      Do not use peer_group or peer_groups; use peers instead.
+  vars:
+    folder_entries: "{{ (item.peers | default([], true)) or [syncthing_peer_group] }}"
+  loop: "{{ syncthing_folders }}"
+  loop_control:
+    label: "{{ item.id | default('unknown') }}"
+
+- name: Initialize local folder and peer lists
+  set_fact:
+    syncthing_local_folders: []
+    syncthing_peer_hosts: []
+
+# Expand group names into hosts; literal hostnames pass through unchanged.
+# A group takes precedence if a host has the same name.
+# folder_peers includes the local host and all other folder participants.
+- name: Resolve folder peers
+  vars:
+    folder_entries: "{{ (item.peers | default([], true)) or [syncthing_peer_group] }}"
+    folder_peers: >-
+      {%- set ns = namespace(hosts=[]) -%}
+      {%- for peer in folder_entries -%}
+        {%- set ns.hosts = ns.hosts + (groups[peer] if peer in groups else [peer]) -%}
+      {%- endfor -%}
+      {{ ns.hosts | unique | sort | list }}
+  block:
+    - name: Validate resolved folder peers
+      assert:
+        that:
+          - folder_peers | difference(groups[syncthing_peer_group]) | length == 0
+        fail_msg: >-
+          Folder {{ item.id }} has peers outside {{ syncthing_peer_group }}:
+          {{ folder_peers | difference(groups[syncthing_peer_group]) | join(', ') }}.
+      loop: "{{ syncthing_folders }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Validate override hostnames
+      assert:
+        that:
+          - (item.host_overrides | default({})).keys() | list | difference(folder_peers) | length == 0
+        fail_msg: "Folder {{ item.id }}: host_overrides contains unknown or non-member hosts."
+      loop: "{{ syncthing_folders }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Validate local override keys
+      assert:
+        that:
+          - override is mapping
+          - override.keys() | list | intersect(['id', 'peers', 'peer_group', 'peer_groups', 'peer_hosts', 'host_overrides']) | length == 0
+        fail_msg: "Folder {{ item.id }}: host overrides must not change shared identity or membership."
+      vars:
+        override: "{{ (item.host_overrides | default({})).get(inventory_hostname, {}) }}"
+      loop: "{{ syncthing_folders }}"
+      when: inventory_hostname in folder_peers
+
+    # Apply local overrides only after resolving shared membership.
+    # peer_hosts is generated internally for the XML template; never set it in inventory.
+    - name: Select folders local to this host
+      set_fact:
+        syncthing_local_folders: >-
+          {{ syncthing_local_folders + [item | combine((item.host_overrides | default({})).get(inventory_hostname, {}), recursive=true) | combine({'peer_hosts': folder_peers})] }}
+      loop: "{{ syncthing_folders }}"
+      loop_control:
+        label: "{{ item.id }}"
+      when: inventory_hostname in folder_peers
+
+# Combine participants across local folders, excluding this machine itself.
+# This is the list of remote devices to authorize in config.xml.
+- name: Collect authorized inventory peers
+  set_fact:
+    syncthing_peer_hosts: >-
+      {{ (syncthing_peer_hosts + item.peer_hosts)
+         | unique | difference([inventory_hostname]) | sort | list }}
+  loop: "{{ syncthing_local_folders }}"
+  loop_control:
+    label: "{{ item.id }}"
+
+- name: Validate effective local folder settings
+  assert:
+    that:
+      - item.path | default('') is string
+      - item.path | default('') is match('^/')
+      - item.path | normpath not in ['/', '//']
+      - item.type | default('sendreceive') in ['sendreceive', 'sendonly', 'receiveonly']
+      - item.pull_order | default('random') in ['random', 'alphabetic', 'smallestFirst', 'largestFirst', 'oldestFirst', 'newestFirst']
+      - item.min_disk_free | default(1) | string is match('^[0-9]+([.][0-9]+)?$')
+      - item.min_disk_free_unit | default('%') != '%' or item.min_disk_free | default(1) | float <= 100
+      - item.rescan_interval | default(3600) | string is match('^[0-9]+$')
+      - item.watcher_delay | default(10) | string is match('^[0-9]+([.][0-9]+)?$')
+      - item.max_conflicts | default(10) | string is match('^(-1|[0-9]+)$')
+      - item.copiers | default(0) | string is match('^[0-9]+$')
+      - item.hashers | default(0) | string is match('^[0-9]+$')
+      - item.max_concurrent_writes | default(2) | string is match('^[0-9]+$')
+      - item.puller_max_pending_kib | default(0) | string is match('^[0-9]+$')
+      - item.min_disk_free_unit | default('%') in ['%', 'kB', 'MB', 'GB', 'TB']
+      - item.versioning is not defined or item.versioning is mapping
+      - item.versioning is not defined or item.versioning.type | default('') in ['', 'trashcan', 'simple', 'staggered', 'external']
+      - item.versioning is not defined or item.versioning.params | default({}) is mapping
+      - item.versioning is not defined or item.versioning.cleanup_interval | default(3600) | string is match('^[0-9]+$')
+      - item.ignore_patterns is not defined or (item.ignore_patterns is sequence and item.ignore_patterns is not string and item.ignore_patterns is not mapping)
+      - item.ignore_patterns is not defined or item.ignore_patterns | reject('string') | list | length == 0
+  loop: "{{ syncthing_local_folders }}"
+  loop_control:
+    label: "{{ item.id }}"
+
+- name: Refuse duplicate local folder paths
+  assert:
+    that:
+      - paths | unique(case_sensitive=true) | length == paths | length
+    fail_msg: Multiple Syncthing folders use the same directory on this host.
+  vars:
+    paths: "{{ syncthing_local_folders | map(attribute='path') | map('regex_replace', '^/+', '/') | map('normpath') | list }}"
+
+- name: Warn about nested synchronization folders
+  debug:
+    msg: "Warning: {{ item.0 }} is nested inside {{ item.1 }}. Verify that sharing both paths is intentional."
+  vars:
+    paths: "{{ syncthing_local_folders | map(attribute='path') | map('regex_replace', '^/+', '/') | map('normpath') | list }}"
+  loop: "{{ paths | product(paths) | list }}"
+  when: item.0.startswith(item.1 ~ '/')
+
+- name: Validate global bandwidth and performance settings
+  assert:
+    that:
+      - item.value | string is match('^[0-9]+$')
+    fail_msg: "{{ item.name }} must be a non-negative integer."
+  loop:
+    - { name: syncthing_max_send_kbps, value: "{{ syncthing_max_send_kbps }}" }
+    - { name: syncthing_max_recv_kbps, value: "{{ syncthing_max_recv_kbps }}" }
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Validate device override hostnames
+  assert:
+    that:
+      - syncthing_device_overrides is mapping
+      - syncthing_device_overrides.keys() | list | difference(groups[syncthing_peer_group]) | length == 0
+    fail_msg: syncthing_device_overrides must map known inventory hosts to connection options.
+
+- name: Validate local device override settings
+  assert:
+    that:
+      - item.value is mapping
+      - item.value.compression | default('metadata') in ['metadata', 'always', 'never']
+      - item.value.max_send_kbps | default(0) | string is match('^[0-9]+$')
+      - item.value.max_recv_kbps | default(0) | string is match('^[0-9]+$')
+      - item.value.max_request_kib | default(0) | string is match('^[0-9]+$')
+      - item.value.addresses is not defined or (item.value.addresses is sequence and item.value.addresses is not string and item.value.addresses is not mapping)
+      - item.value.addresses is not defined or item.value.addresses | reject('string') | list | length == 0
+  loop: "{{ syncthing_device_overrides | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"

@@ -14,7 +14,9 @@
 
     {# All participants, including the local device. #}
     {% for host in folder.peer_hosts %}
-    <device id="{{ syncthing_device_ids[host] | e }}"/>
+    <device id="{{ syncthing_device_ids[host] | e }}">
+      <encryptionPassword></encryptionPassword>
+    </device>
     {% endfor %}
 
     {# Disk protection and synchronization scheduling. #}
@@ -27,9 +29,7 @@
     <hashers>{{ folder.hashers | default(0) }}</hashers>
     <pullerMaxPendingKiB>{{ folder.puller_max_pending_kib | default(0) }}</pullerMaxPendingKiB>
     <maxConcurrentWrites>{{ folder.max_concurrent_writes | default(2) }}</maxConcurrentWrites>
-    {% if folder.max_conflicts is defined %}
-    <maxConflicts>{{ folder.max_conflicts }}</maxConflicts>
-    {% endif %}
+    <maxConflicts>{{ folder.max_conflicts | default(10) }}</maxConflicts>
 
     {# Local ownership and optional ownership synchronization. #}
     <copyOwnershipFromParent>{{ folder.copy_ownership_from_parent | default(false) | bool | lower }}</copyOwnershipFromParent>
