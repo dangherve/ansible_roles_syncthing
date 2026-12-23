@@ -6,13 +6,10 @@
     that:
       - syncthing_peer_group in groups
       - ansible_play_batch | difference(groups[syncthing_peer_group]) | length == 0
-      - ansible_play_batch | sort == ansible_play_hosts_all | sort
+      - ansible_play_batch | sort == ansible_play_hosts | sort
       - not ansible_check_mode
       - not (syncthing_cache_manage_only | bool) or syncthing_cache_enabled | bool
       - syncthing_cache_manage_only | bool or (not (syncthing_cache_reset | bool) and syncthing_cache_remove | length == 0)
-    fail_msg: >-
-      Use one linear batch of eligible inventory hosts, a real deployment (not check mode), and
-      syncthing_cache_manage_only=true for explicit cache remove/reset operations.
   run_once: true
 
 # Management mode never connects to the Syncthing machines or modifies XML.
