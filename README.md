@@ -4,10 +4,10 @@ Debian / systemd, Syncthing stable-v2. Supports mixed inventory group and host n
 
 ## Installation and migration
 
-1. Back up your existing role, each Syncthing state directory and important data before changing configuration. Copy `roles/syncthing/` into your repository. Merge examples with existing inventory; do not blindly overwrite your own vars. The archive includes no private keys or live credentials.
+1. Back up your existing role, each Syncthing state directory and important data before changing configuration. Install this repository directly as the `syncthing` role in your Ansible roles directory. Merge examples with existing inventory; do not blindly overwrite your own vars. The archive includes no private keys or live credentials.
 2. Install `ansible-galaxy collection install -r requirements.yml`. If using plaintext GUI passwords install controller dependencies in your Ansible environment (`pip install -r requirements-controller.txt`), or prefer your existing bcrypt hash.
 3. Define the same folder IDs and `peers` membership on all participants. `peers` accepts groups and hostnames. Omitted/null/empty means all hosts in `syncthing_peer_group`. Group wins on name collision. All peers must belong to the main group. Verify actual paths and mounted filesystems. Do not point two folder IDs at the same directory.
-4. Execute `ansible-playbook -i inventory.ini syncthing.yml --list-hosts`, then `ansible-playbook -i inventory.ini syncthing.yml`. The first run must learn all required device IDs (or recover them from a trusted registry). Subsequent runs may omit or skip unreachable hosts. Use a dedicated single linear play with gather_facts: false and any_errors_fatal: true; do not use serial batches or free strategy. See the persistent device registry section below.
+4. Copy the example inventory and playbook into your Ansible project and adapt them. Execute `ansible-playbook -i inventory.ini syncthing.yml --list-hosts`, then `ansible-playbook -i inventory.ini syncthing.yml`. The first run must learn all required device IDs (or recover them from a trusted registry). Subsequent runs may omit or skip unreachable hosts. Use a dedicated single linear play with gather_facts: false and any_errors_fatal: true; do not use serial batches or free strategy. See the persistent device registry section below.
 5. Review GUI and service logs. Existing identities are not regenerated. The role compares the effective managed XML on the controller, ignoring Syncthing-added unmanaged defaults and ordering. On a managed change it stops Syncthing, deploys directly to config.xml using template with backup: true, and applies the requested service state. No persistent comparison file is generated; the obsolete .ansible-config.xml is removed after applying pending handlers. Manual changes to managed values or folder/device membership are reverted. Unmanaged settings are left alone on an unchanged run but may be reset when the XML is regenerated. If deployment fails after stopping the service, correct the error and rerun; the previous configuration backup is available. The former syncthing_force_config option is no longer needed. Never recreate .stfolder automatically; it protects against missing mounts. Check mode is not supported by this release.
 
 ### Configuration validation
@@ -76,7 +76,7 @@ Supported types: empty string (disabled), trashcan (`cleanoutDays`), simple (`ke
 
 ## Peer connectivity and bandwidth
 
-`host_vars/<host>.yml`: `syncthing_peer_addresses: [dynamic, 'tcp://192.0.2.1:22000']` defines how others reach this host. `syncthing_device_addresses` is an optional alias that takes precedence. Keep dynamic for fallback discovery. Per-local-machine `syncthing_device_overrides` maps remote hostnames to addresses, compression (metadata/always/never), paused, max_send_kbps, max_recv_kbps, max_request_kib. These settings are directional; set the corresponding values on each host if required.
+`examples/host_vars/<host>.yml`: `syncthing_peer_addresses: [dynamic, 'tcp://192.0.2.1:22000']` defines how others reach this host. `syncthing_device_addresses` is an optional alias that takes precedence. Keep dynamic for fallback discovery. Per-local-machine `syncthing_device_overrides` maps remote hostnames to addresses, compression (metadata/always/never), paused, max_send_kbps, max_recv_kbps, max_request_kib. These settings are directional; set the corresponding values on each host if required.
 
 Global `syncthing_max_send_kbps`/`syncthing_max_recv_kbps` use KiB/s (0 unlimited), `syncthing_limit_bandwidth_in_lan` false keeps LAN exempt; `syncthing_max_folder_concurrency` 0 uses automatic scheduling, `syncthing_reconnection_interval` 60 seconds. Use existing discovery/listener/relay/NAT/STUN variables for connectivity. No firewall or VPN setup is performed.
 
@@ -103,7 +103,7 @@ Only set `peers` on folders. Example: `peers: [storage_servers, workstation]` ex
 
 ## Configuration examples
 
-See roles/syncthing/defaults/main.yml for annotated defaults and a full commented folder example, group_vars/syncthing.yml for a complete shared folder example, and the host-specific example in `host_vars/` for machine-specific settings. Merge examples with existing variables rather than replacing them blindly. Timestamped config.xml backups contain secrets and should be retained securely and periodically reviewed.
+See defaults/main.yml for annotated defaults and a full commented folder example, examples/group_vars/syncthing.yml for a complete shared folder example, and the host-specific example in `examples/host_vars/` for machine-specific settings. Merge examples with existing variables rather than replacing them blindly. Timestamped config.xml backups contain secrets and should be retained securely and periodically reviewed.
 
 
 ## Persistent device registry and offline hosts
@@ -137,7 +137,7 @@ When an offline machine returns it retains its old configuration until a subsequ
 
 ### Configure multiple shared storage instances
 
-Define `syncthing_cache_backends` once in group_vars/syncthing.yml. Each list entry has a unique `name` and a `type`. Types may be repeated freely. Only local is enabled by default. See the fully commented defaults for every setting.
+Define `syncthing_cache_backends` once in examples/group_vars/syncthing.yml. Each list entry has a unique `name` and a `type`. Types may be repeated freely. Only local is enabled by default. See the fully commented defaults for every setting.
 
 ```yaml
 syncthing_cache_backends:

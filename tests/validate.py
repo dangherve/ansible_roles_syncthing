@@ -5,7 +5,7 @@ import yaml
 from jinja2 import Environment, StrictUndefined
 from jinja2.nativetypes import NativeEnvironment
 root=Path(__file__).resolve().parents[1]
-role=root/'roles/syncthing'
+role=root
 for p in root.rglob('*.yml'):
     yaml.safe_load(p.read_text())
 config=yaml.safe_load((role/'tasks/validate.yml').read_text())
@@ -15,7 +15,7 @@ groups={'syncthing':['server1','server3','server2'],'storage_servers':['server1'
 nenv=NativeEnvironment(undefined=StrictUndefined)
 for entries, expected in [(['storage_servers','server2','server1'],['server1','server2','server3']),(['server3'],['server3']),(['syncthing'],['server1','server2','server3'])]:
     assert nenv.from_string(peers).render(folder_entries=entries,groups=groups)==expected
-base=yaml.safe_load((root/'group_vars/syncthing.yml').read_text())['syncthing_folders'][0]
+base=yaml.safe_load((root/'examples/group_vars/syncthing.yml').read_text())['syncthing_folders'][0]
 folder={**base,**base['host_overrides']['server2'],'peer_hosts':['server1','server3','server2']}
 env=Environment(undefined=StrictUndefined)
 env.filters['bool']=bool

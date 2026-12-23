@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from xml.etree import ElementTree as ET
 
-path = Path(__file__).resolve().parents[1] / 'roles/syncthing/files/compare_config.py'
+path = Path(__file__).resolve().parents[1] / 'files/compare_config.py'
 spec = importlib.util.spec_from_file_location('compare_config', path)
 config = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(config)

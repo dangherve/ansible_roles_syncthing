@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-path=Path(__file__).resolve().parents[1]/'roles/syncthing/files/registry.py'
+path=Path(__file__).resolve().parents[1]/'files/registry.py'
 spec=importlib.util.spec_from_file_location('registry',path)
 r=importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
 A='-'.join(['AAAAAAA']*8)

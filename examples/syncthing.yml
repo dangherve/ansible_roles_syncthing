@@ -1,3 +1,4 @@
+# Example: copy into your Ansible project with the syncthing role installed.
 ---
 - name: Configure Syncthing peers together
   hosts: syncthing
